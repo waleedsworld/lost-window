@@ -47,7 +47,9 @@ Plus a few extras in the box:
 
 ## Live demo
 
-Live demo — deploying soon. (Realistically, the "demo" is you running one command on your own Mac the next time a window vanishes.)
+![Lost Window terminal session: listing running apps, then recovering a stranded "Music" window and the frontmost window](assets/demo.svg)
+
+That is the whole flow: list what is running, point Lost Window at the app whose window wandered off, and it drags the window back onscreen. Realistically, the best "demo" is you running one command on your own Mac the next time a window vanishes.
 
 ## Requirements
 
