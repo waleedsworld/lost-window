@@ -96,6 +96,31 @@ func copyAttribute<T>(_ element: AXUIElement, attribute: String) -> T? {
   return value as? T
 }
 
+// AXPosition / AXSize come back as AXValue boxes, not plain CFTypes, so they
+// need AXValueGetValue to unwrap rather than a straight `as?` cast. Fetch the
+// raw box first, then let the concrete helpers below decode it.
+func copyAXValueBox(_ element: AXUIElement, attribute: String) -> AXValue? {
+  var value: CFTypeRef?
+  guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+        let raw = value,
+        CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
+  return (raw as! AXValue)
+}
+
+func copyPoint(_ element: AXUIElement, attribute: String) -> CGPoint? {
+  guard let box = copyAXValueBox(element, attribute: attribute) else { return nil }
+  var point = CGPoint.zero
+  guard AXValueGetValue(box, .cgPoint, &point) else { return nil }
+  return point
+}
+
+func copySize(_ element: AXUIElement, attribute: String) -> CGSize? {
+  guard let box = copyAXValueBox(element, attribute: attribute) else { return nil }
+  var size = CGSize.zero
+  guard AXValueGetValue(box, .cgSize, &size) else { return nil }
+  return size
+}
+
 func setBool(_ element: AXUIElement, attribute: String, value: Bool) {
   let ref: CFBoolean = value ? kCFBooleanTrue : kCFBooleanFalse
   _ = AXUIElementSetAttributeValue(element, attribute as CFString, ref)
@@ -187,14 +212,111 @@ func recover(app: NSRunningApplication) throws -> String {
   throw LostWindowError.noRecoverableWindow(name)
 }
 
+// Screen frames converted into Accessibility (top-left origin) coordinates so a
+// window's AXPosition can be compared against them directly. NSScreen frames use
+// a bottom-left origin anchored on the primary display, so flip the Y axis.
+func screenFramesInAXCoordinates() -> [CGRect] {
+  let screens = NSScreen.screens
+  guard let primary = screens.first(where: { $0.frame.origin == .zero }) ?? screens.first else {
+    return []
+  }
+  let primaryHeight = primary.frame.height
+  return screens.map { screen in
+    let frame = screen.frame
+    let axY = primaryHeight - (frame.origin.y + frame.height)
+    return CGRect(x: frame.origin.x, y: axY, width: frame.width, height: frame.height)
+  }
+}
+
+// Fraction (0...1) of a window's area that lands on any physical display. Screens
+// never overlap, so summing per-screen intersections is safe.
+func onscreenFraction(of windowRect: CGRect, screens: [CGRect]) -> CGFloat {
+  let area = windowRect.width * windowRect.height
+  guard area > 0 else { return 0 }
+
+  var visible: CGFloat = 0
+  for screen in screens {
+    let overlap = windowRect.intersection(screen)
+    if !overlap.isNull {
+      visible += overlap.width * overlap.height
+    }
+  }
+  return min(visible / area, 1)
+}
+
+// How healthy an app's front window is, from the recovery tool's point of view.
+enum WindowHealth {
+  case noWindow
+  case minimized
+  case fullScreen
+  case offscreen(visibleFraction: CGFloat)
+  case onscreen
+
+  // Anything a user would describe as "lost" and want dragged back.
+  var isLost: Bool {
+    switch self {
+    case .minimized, .offscreen:
+      return true
+    case .noWindow, .fullScreen, .onscreen:
+      return false
+    }
+  }
+
+  var label: String {
+    switch self {
+    case .noWindow:
+      return "no standard window"
+    case .minimized:
+      return "minimized"
+    case .fullScreen:
+      return "fullscreen"
+    case .offscreen(let fraction):
+      return "off-screen (\(Int((fraction * 100).rounded()))% visible)"
+    case .onscreen:
+      return "onscreen"
+    }
+  }
+}
+
+// A window counts as off-screen once less than this much of it is on any display.
+let onscreenVisibilityThreshold: CGFloat = 0.5
+
+func windowHealth(for app: NSRunningApplication) -> WindowHealth {
+  let appElement = AXUIElementCreateApplication(app.processIdentifier)
+  guard let window = targetWindow(for: appElement) else { return .noWindow }
+
+  if let minimized: Bool = copyAttribute(window, attribute: kAXMinimizedAttribute), minimized {
+    return .minimized
+  }
+
+  if let fullScreen: Bool = copyAttribute(window, attribute: "AXFullScreen"), fullScreen {
+    return .fullScreen
+  }
+
+  guard let position = copyPoint(window, attribute: kAXPositionAttribute),
+        let size = copySize(window, attribute: kAXSizeAttribute) else {
+    // Can't read geometry — assume it is fine rather than "fix" a window blindly.
+    return .onscreen
+  }
+
+  let windowRect = CGRect(origin: position, size: size)
+  let fraction = onscreenFraction(of: windowRect, screens: screenFramesInAXCoordinates())
+  if fraction < onscreenVisibilityThreshold {
+    return .offscreen(visibleFraction: fraction)
+  }
+  return .onscreen
+}
+
 func usage() {
   let text = """
   Lost Window \(lostWindowVersion) — drag stranded macOS windows back onscreen.
 
   Usage:
     swift bin/lost-window.swift list
+    swift bin/lost-window.swift diagnose
     swift bin/lost-window.swift frontmost
     swift bin/lost-window.swift fix "App Name"
+    swift bin/lost-window.swift fix-all
     swift bin/lost-window.swift version
   """
 
@@ -222,10 +344,53 @@ do {
       print(app.localizedName ?? "")
     }
 
+  case "diagnose":
+    // Read-only sweep: report which running apps have a window that looks lost
+    // (minimized or mostly off-screen) so you can decide what to recover.
+    guard AXIsProcessTrusted() else { throw LostWindowError.accessibilityPermissionMissing }
+    let apps = regularApps()
+    guard !apps.isEmpty else { throw LostWindowError.noRegularApps }
+    var lostCount = 0
+    for app in apps {
+      let health = windowHealth(for: app)
+      let marker = health.isLost ? "LOST" : "ok  "
+      if health.isLost { lostCount += 1 }
+      print("\(marker)  \(app.localizedName ?? "")  —  \(health.label)")
+    }
+    if lostCount == 0 {
+      print("\nNo lost windows detected. Every app is onscreen.")
+    } else {
+      print("\n\(lostCount) app(s) with a lost window. Run: lost-window fix-all")
+    }
+
   case "frontmost":
     guard AXIsProcessTrusted() else { throw LostWindowError.accessibilityPermissionMissing }
     guard let app = frontmostRegularApp() else { throw LostWindowError.frontmostAppUnavailable }
     print(try recover(app: app))
+
+  case "fix-all":
+    // Recover every app whose window is currently lost, leaving healthy
+    // (onscreen / fullscreen) windows untouched so nothing gets shuffled needlessly.
+    guard AXIsProcessTrusted() else { throw LostWindowError.accessibilityPermissionMissing }
+    let apps = regularApps()
+    guard !apps.isEmpty else { throw LostWindowError.noRegularApps }
+    let lostApps = apps.filter { windowHealth(for: $0).isLost }
+    guard !lostApps.isEmpty else {
+      print("No lost windows detected. Nothing to recover.")
+      break
+    }
+    var recovered = 0
+    for app in lostApps {
+      let name = app.localizedName ?? "Unknown App"
+      do {
+        print(try recover(app: app))
+        recovered += 1
+      } catch {
+        let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+        FileHandle.standardError.write(Data(("Skipped \(name): " + message + "\n").utf8))
+      }
+    }
+    print("Recovered \(recovered) of \(lostApps.count) lost window(s).")
 
   case "fix":
     guard AXIsProcessTrusted() else { throw LostWindowError.accessibilityPermissionMissing }
