@@ -31,8 +31,10 @@ If an app genuinely has no recoverable standard window, Lost Window fails loudly
 | Command | What it does |
 | --- | --- |
 | `./bin/lost-window choose` | Pick a running app from a list, then yank its window back onscreen |
+| `./bin/lost-window diagnose` | Scan every running app and report which windows look lost (minimized or off-screen) |
 | `./bin/lost-window frontmost` | Fix the current frontmost app, no questions asked |
 | `./bin/lost-window fix "SimpMusic"` | Target one app directly by name |
+| `./bin/lost-window fix-all` | Recover every app whose window is currently lost, in one shot |
 | `./bin/lost-window list` | Print every regular running app |
 | `./bin/lost-window install-apps` | Build native launcher apps for the Dock / Shortcuts |
 | `./bin/lost-window version` | Print the version |
@@ -83,6 +85,13 @@ Just lost focus on whatever was frontmost?
 
 ```bash
 ./bin/lost-window frontmost
+```
+
+Not sure which app went missing? Take a read-only inventory first, then recover them all at once:
+
+```bash
+./bin/lost-window diagnose   # flags minimized / off-screen windows, changes nothing
+./bin/lost-window fix-all     # drags every lost window back, leaving healthy ones alone
 ```
 
 The wrapper at [`bin/lost-window`](bin/lost-window) is a thin zsh shell around [`bin/lost-window.swift`](bin/lost-window.swift), which does the real Accessibility work.
