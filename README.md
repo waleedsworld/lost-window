@@ -197,6 +197,20 @@ So this ships the maintainable version:
 - one Homebrew path
 - one curl quick-install path
 
+## Tests
+
+A dependency-free test suite lives in [`tests/`](tests/) — it runs on the
+`zsh` and `swift` toolchains that ship with macOS, no extra installs:
+
+```sh
+zsh tests/run.zsh
+```
+
+It compiles the Swift core, checks the CLI dispatcher and argument handling,
+and does an offline end-to-end run of `install.sh`. CI runs it on every push
+via [`.github/workflows/tests.yml`](.github/workflows/tests.yml). See
+[`tests/README.md`](tests/README.md) for details.
+
 ## Notes
 
 - Some apps expose weird or non-standard windows. Lost Window tries the focused window first, then the main window, then the first Accessibility window it can find.
