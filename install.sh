@@ -88,6 +88,7 @@ fi
 for required_path in \
   "$SRC_DIR/bin/lost-window" \
   "$SRC_DIR/bin/lost-window.swift" \
+  "$SRC_DIR/bin/lost-window-tui" \
   "$SRC_DIR/bin/lost-window-install-apps" \
   "$SRC_DIR/raycast/force-show-lost-window.sh" \
   "$SRC_DIR/raycast/force-show-frontmost-window.sh" \
@@ -106,6 +107,7 @@ cp -R "$SRC_DIR"/. "$INSTALL_DIR"/
 
 chmod +x \
   "$INSTALL_DIR/bin/lost-window" \
+  "$INSTALL_DIR/bin/lost-window-tui" \
   "$INSTALL_DIR/bin/lost-window-install-apps" \
   "$INSTALL_DIR/raycast/force-show-lost-window.sh" \
   "$INSTALL_DIR/raycast/force-show-frontmost-window.sh" \
@@ -126,6 +128,7 @@ CLI entrypoint:
 - $BIN_DIR/lost-window
 
 Try it:
+- lost-window tui
 - lost-window choose
 - lost-window frontmost
 - lost-window fix "SimpMusic"

@@ -30,7 +30,8 @@ If an app genuinely has no recoverable standard window, Lost Window fails loudly
 
 | Command | What it does |
 | --- | --- |
-| `./bin/lost-window choose` | Pick a running app from a list, then yank its window back onscreen |
+| `./bin/lost-window tui` | Full-screen interactive terminal picker — type to filter, arrow to move, Enter to recover |
+| `./bin/lost-window choose` | Pick a running app from a native list, then yank its window back onscreen |
 | `./bin/lost-window diagnose` | Scan every running app and report which windows look lost (minimized or off-screen) |
 | `./bin/lost-window frontmost` | Fix the current frontmost app, no questions asked |
 | `./bin/lost-window fix "SimpMusic"` | Target one app directly by name |
@@ -65,6 +66,24 @@ You will need, at minimum:
 
 Skip the Accessibility grant and the tool tells you exactly why it stopped, instead of failing silently.
 
+## Interactive terminal UI
+
+Prefer to stay in the terminal instead of a native picker dialog? Launch the TUI:
+
+```bash
+./bin/lost-window tui
+```
+
+It opens a full-screen, keyboard-driven interface:
+
+- **type** to fuzzy-filter the running apps
+- **↑ / ↓** (or **j / k**) to move the selection
+- **Enter** to force the highlighted app's window back onscreen — the result shows in the status line, no need to leave
+- **r** to refresh the running-app list
+- **Esc** clears the filter (or quits when it is already empty); **q** quits outright
+
+Everything happens inside your shell — no AppleScript dialog, no mouse. It needs a real interactive terminal; in a pipe or non-TTY context, fall back to `choose` or `fix`.
+
 ## Quick start (from the repo)
 
 Clone it and run it in place — no build step, it is a Swift script:
@@ -72,6 +91,12 @@ Clone it and run it in place — no build step, it is a Swift script:
 ```bash
 git clone https://github.com/waleedsworld/lost-window.git
 cd lost-window
+./bin/lost-window tui
+```
+
+Prefer the native picker dialog instead?
+
+```bash
 ./bin/lost-window choose
 ```
 

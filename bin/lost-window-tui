@@ -1,0 +1,340 @@
+#!/bin/zsh
+
+# Lost Window — interactive TUI
+#
+# A full-screen, keyboard-driven terminal interface for recovering stranded
+# macOS windows. Type to fuzzy-filter the running apps, arrow (or j/k) to move,
+# Enter to force the selected window back onscreen, r to refresh, Esc/q to quit.
+#
+# This is an in-terminal alternative to `lost-window choose`, which pops a
+# native AppleScript picker instead. Everything here stays inside your shell.
+
+set -u
+
+SCRIPT_PATH="${0:A}"
+SCRIPT_DIR="${SCRIPT_PATH:h}"
+SWIFT_SCRIPT="${LOST_WINDOW_SWIFT:-$SCRIPT_DIR/lost-window.swift}"
+
+if [[ ! -f "$SWIFT_SCRIPT" ]]; then
+  print -u2 "lost-window-tui: cannot find lost-window.swift next to this script."
+  exit 1
+fi
+
+if ! command -v swift >/dev/null 2>&1; then
+  print -u2 "lost-window-tui: 'swift' is required (install the Xcode Command Line Tools)."
+  exit 1
+fi
+
+if [[ ! -t 0 || ! -t 1 ]]; then
+  print -u2 "lost-window-tui: needs an interactive terminal. Use 'lost-window choose' or 'lost-window fix \"App\"' instead."
+  exit 1
+fi
+
+# --- terminal styling -------------------------------------------------------
+
+ESC=$'\e'
+C_RESET="$ESC[0m"
+C_BOLD="$ESC[1m"
+C_DIM="$ESC[2m"
+C_REV="$ESC[7m"
+C_CYAN="$ESC[36m"
+C_GREEN="$ESC[32m"
+C_RED="$ESC[31m"
+C_YELLOW="$ESC[33m"
+C_BLUE="$ESC[34m"
+C_GREY="$ESC[90m"
+
+hide_cursor() { print -n "$ESC[?25l"; }
+show_cursor() { print -n "$ESC[?25h"; }
+enter_alt()   { print -n "$ESC[?1049h"; }
+leave_alt()   { print -n "$ESC[?1049l"; }
+clear_all()   { print -n "$ESC[2J$ESC[H"; }
+move_to()     { print -n "$ESC[${1};${2}H"; }  # row col (1-based)
+
+term_rows() { print -n "${LINES:-$(tput lines 2>/dev/null || echo 24)}"; }
+term_cols() { print -n "${COLUMNS:-$(tput cols 2>/dev/null || echo 80)}"; }
+
+cleanup() {
+  show_cursor
+  leave_alt
+  stty "$SAVED_STTY" 2>/dev/null
+}
+
+SAVED_STTY="$(stty -g 2>/dev/null)"
+trap 'cleanup; exit 130' INT TERM
+trap 'cleanup' EXIT
+
+# --- data -------------------------------------------------------------------
+
+typeset -a APPS FILTERED
+QUERY=""
+SELECTED=1
+SCROLL=0
+STATUS=""
+STATUS_KIND="info"   # info | ok | err
+
+load_apps() {
+  APPS=()
+  local raw
+  raw="$(swift "$SWIFT_SCRIPT" list 2>/dev/null)"
+  if [[ -n "$raw" ]]; then
+    APPS=("${(@f)raw}")
+  fi
+}
+
+# Case-insensitive subsequence match: every char of the query appears in order.
+fuzzy_match() {
+  local needle="${1:l}" hay="${2:l}"
+  [[ -z "$needle" ]] && return 0
+  local i=1 c
+  for (( c = 1; c <= ${#needle}; c++ )); do
+    local ch="${needle[c]}"
+    local rest="${hay[i,-1]}"
+    local pos="${rest[(i)$ch]}"
+    (( pos > ${#rest} )) && return 1
+    (( i += pos ))
+  done
+  return 0
+}
+
+apply_filter() {
+  FILTERED=()
+  local a
+  for a in "${APPS[@]}"; do
+    if fuzzy_match "$QUERY" "$a"; then
+      FILTERED+=("$a")
+    fi
+  done
+  if (( ${#FILTERED[@]} == 0 )); then
+    SELECTED=0
+  else
+    (( SELECTED < 1 )) && SELECTED=1
+    (( SELECTED > ${#FILTERED[@]} )) && SELECTED=${#FILTERED[@]}
+  fi
+  SCROLL=0
+}
+
+# --- rendering --------------------------------------------------------------
+
+# Pad or truncate a display string (ignoring embedded color) to a width.
+pad() {
+  local s="$1" w="$2"
+  local len=${#s}
+  if (( len > w )); then
+    print -n "${s[1,w-1]}…"
+  else
+    print -n "$s"
+    printf '%*s' $(( w - len )) ''
+  fi
+}
+
+draw() {
+  local rows cols
+  rows=$(term_rows); cols=$(term_cols)
+  (( cols < 40 )) && cols=40
+
+  local inner=$(( cols - 2 ))
+  local hbar=""
+  local i
+  for (( i = 0; i < inner; i++ )); do hbar+="─"; done
+
+  clear_all
+
+  # Header
+  move_to 1 1
+  print -n "$C_CYAN╭$hbar╮$C_RESET"
+  move_to 2 1
+  print -n "$C_CYAN│$C_RESET $C_BOLD Lost Window$C_RESET $C_DIM· drag stranded windows back onscreen$C_RESET"
+  move_to 2 "$cols"; print -n "$C_CYAN│$C_RESET"
+  move_to 3 1
+  print -n "$C_CYAN├$hbar┤$C_RESET"
+
+  # Filter line
+  local qshow="$QUERY"
+  [[ -z "$qshow" ]] && qshow="$C_DIM(type to filter)$C_RESET"
+  move_to 4 1
+  print -n "$C_CYAN│$C_RESET $C_YELLOW/$C_RESET $qshow$ESC[K"
+  move_to 4 "$cols"; print -n "$C_CYAN│$C_RESET"
+  move_to 5 1
+  print -n "$C_CYAN├$hbar┤$C_RESET"
+
+  # List viewport
+  local top=6
+  local footer_h=4                # blank + status + hint + border
+  local list_h=$(( rows - top - footer_h ))
+  (( list_h < 3 )) && list_h=3
+
+  local total=${#FILTERED[@]}
+
+  # keep selection inside the viewport
+  if (( SELECTED > 0 )); then
+    (( SELECTED - 1 < SCROLL )) && SCROLL=$(( SELECTED - 1 ))
+    (( SELECTED - 1 >= SCROLL + list_h )) && SCROLL=$(( SELECTED - list_h ))
+  fi
+  (( SCROLL < 0 )) && SCROLL=0
+
+  local row=$top
+  if (( total == 0 )); then
+    move_to "$row" 1
+    print -n "$C_CYAN│$C_RESET   $C_DIM no matching apps$C_RESET$ESC[K"
+    move_to "$row" "$cols"; print -n "$C_CYAN│$C_RESET"
+    (( row++ ))
+  else
+    local idx
+    for (( i = 0; i < list_h; i++ )); do
+      idx=$(( SCROLL + i + 1 ))
+      move_to "$row" 1
+      print -n "$C_CYAN│$C_RESET"
+      if (( idx <= total )); then
+        local name="${FILTERED[idx]}"
+        if (( idx == SELECTED )); then
+          print -n " $C_GREEN❯$C_RESET $C_REV$C_BOLD "
+          pad "$name" $(( inner - 4 ))
+          print -n " $C_RESET"
+        else
+          print -n "   $C_RESET"
+          pad "$name" $(( inner - 4 ))
+          print -n " "
+        fi
+      else
+        print -n "$ESC[K"
+      fi
+      move_to "$row" "$cols"; print -n "$C_CYAN│$C_RESET"
+      (( row++ ))
+    done
+  fi
+
+  # Bottom border
+  move_to "$row" 1
+  print -n "$C_CYAN├$hbar┤$C_RESET"
+  (( row++ ))
+
+  # Status line
+  move_to "$row" 1
+  local badge=""
+  case "$STATUS_KIND" in
+    ok)  badge="$C_GREEN✓$C_RESET " ;;
+    err) badge="$C_RED✗$C_RESET " ;;
+    *)   badge="" ;;
+  esac
+  local count_note="$C_DIM${#FILTERED[@]}/${#APPS[@]} apps$C_RESET"
+  if [[ -n "$STATUS" ]]; then
+    print -n "$C_CYAN│$C_RESET $badge$STATUS$ESC[K"
+  else
+    print -n "$C_CYAN│$C_RESET $count_note$ESC[K"
+  fi
+  move_to "$row" "$cols"; print -n "$C_CYAN│$C_RESET"
+  (( row++ ))
+
+  # Hint line
+  move_to "$row" 1
+  print -n "$C_CYAN│$C_RESET $C_GREY↑↓/jk move · Enter fix · r refresh · Esc/q quit$C_RESET$ESC[K"
+  move_to "$row" "$cols"; print -n "$C_CYAN│$C_RESET"
+  (( row++ ))
+
+  move_to "$row" 1
+  print -n "$C_CYAN╰$hbar╯$C_RESET"
+}
+
+# --- actions ----------------------------------------------------------------
+
+do_fix() {
+  (( ${#FILTERED[@]} == 0 || SELECTED < 1 )) && return
+  local name="${FILTERED[SELECTED]}"
+
+  STATUS="recovering ${name}…"; STATUS_KIND="info"
+  draw
+
+  local out rc
+  out="$(swift "$SWIFT_SCRIPT" fix "$name" 2>&1)"
+  rc=$?
+
+  if (( rc == 0 )); then
+    STATUS="$out"; STATUS_KIND="ok"
+  else
+    STATUS="${out%%$'\n'*}"; STATUS_KIND="err"
+  fi
+}
+
+refresh() {
+  load_apps
+  apply_filter
+  STATUS="refreshed · ${#APPS[@]} running apps"; STATUS_KIND="info"
+}
+
+# --- input loop -------------------------------------------------------------
+
+read_key() {
+  local k rest
+  IFS= read -rsk1 k || return 1
+  if [[ "$k" == "$ESC" ]]; then
+    # Could be a lone Esc or the start of an arrow/nav sequence.
+    if IFS= read -rsk2 -t 1 rest 2>/dev/null; then
+      k="$k$rest"
+    fi
+  fi
+  KEY="$k"
+  return 0
+}
+
+main() {
+  stty -echo -icanon min 1 time 0 2>/dev/null
+  enter_alt
+  hide_cursor
+
+  load_apps
+  apply_filter
+  if (( ${#APPS[@]} == 0 )); then
+    STATUS="no regular running apps found"; STATUS_KIND="err"
+  fi
+
+  local KEY
+  while true; do
+    draw
+    read_key || break
+
+    case "$KEY" in
+      "$ESC[A"|k|K)                      # up
+        (( SELECTED > 1 )) && (( SELECTED-- ))
+        ;;
+      "$ESC[B"|j|J)                      # down
+        (( SELECTED < ${#FILTERED[@]} )) && (( SELECTED++ ))
+        ;;
+      "$ESC[H"|$'\x01')                  # Home / Ctrl-A
+        (( ${#FILTERED[@]} > 0 )) && SELECTED=1
+        ;;
+      "$ESC[F"|$'\x05')                  # End / Ctrl-E
+        SELECTED=${#FILTERED[@]}
+        ;;
+      $'\n'|$'\r')                       # Enter
+        do_fix
+        ;;
+      r|R)
+        refresh
+        ;;
+      $'\x7f'|$'\x08')                   # Backspace
+        if [[ -n "$QUERY" ]]; then
+          QUERY="${QUERY[1,-2]}"
+          apply_filter
+        fi
+        ;;
+      "$ESC")                            # bare Esc
+        [[ -n "$QUERY" ]] && { QUERY=""; apply_filter; } || break
+        ;;
+      q|Q)
+        break
+        ;;
+      $'\x03')                           # Ctrl-C
+        break
+        ;;
+      [[:print:]])                       # printable → extend filter
+        QUERY+="$KEY"
+        apply_filter
+        ;;
+    esac
+  done
+}
+
+main
+cleanup
+exit 0

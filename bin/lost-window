@@ -6,6 +6,7 @@ SCRIPT_PATH="${0:A}"
 SCRIPT_DIR="${SCRIPT_PATH:h}"
 SWIFT_SCRIPT="$SCRIPT_DIR/lost-window.swift"
 APP_INSTALLER="$SCRIPT_DIR/lost-window-install-apps"
+TUI_SCRIPT="$SCRIPT_DIR/lost-window-tui"
 
 pick_app() {
   local -a apps
@@ -38,6 +39,7 @@ APPLESCRIPT
 usage() {
   cat <<'EOF'
 Usage:
+  ./bin/lost-window tui
   ./bin/lost-window choose
   ./bin/lost-window list
   ./bin/lost-window diagnose
@@ -52,6 +54,10 @@ EOF
 command="${1:-choose}"
 
 case "$command" in
+  tui|ui)
+    shift
+    exec "$TUI_SCRIPT" "$@"
+    ;;
   choose)
     pick_app
     ;;
