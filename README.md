@@ -21,9 +21,9 @@ Lost Window is the boring little tool that drags that window back where you can 
 
 <div align="center">
 
-![Lost Window recovering an off-screen app window](assets/demo.gif)
+![Lost Window recovering an off-screen app window](assets/demo.svg)
 
-<sub>A window stranded off-screen, yanked back to the top-left of the main display in one command. <em>(Demo GIF placeholder — drop a recording at <code>assets/demo.gif</code>.)</em></sub>
+<sub>A window stranded off-screen, yanked back to the top-left of the main display in one command.</sub>
 
 </div>
 
@@ -82,6 +82,14 @@ Plus a few extras in the box:
 - `shortcuts/` — thin shell entrypoints for the macOS Shortcuts app
 - `install.sh` — a curl-friendly one-liner installer
 - `Formula/lost-window.rb` — a Homebrew formula
+
+## Live demo
+
+Live demo — deploying soon. Until then, the terminal session below shows the whole flow, and the real "demo" is you running one command on your own Mac the next time a window vanishes.
+
+![Lost Window terminal session: listing running apps, then recovering a stranded "Music" window and the frontmost window](assets/demo.svg)
+
+That is the whole flow: list what is running, point Lost Window at the app whose window wandered off, and it drags the window back onscreen.
 
 ## Requirements
 
