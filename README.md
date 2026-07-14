@@ -1,112 +1,116 @@
-# Lost Window for macOS: App Is Open but No Window Shows
+# Lost Window
 
-If you searched for any of this, you are in the right repo:
+**Your macOS app is open, but no window shows.** The Dock swears it is running. Mission Control still renders a ghostly thumbnail. You click the icon and... nothing. The real window is stranded off-screen, minimized into oblivion, or wedged in some window-state limbo that "Show All Windows" politely ignores.
+
+Lost Window is the boring little tool that drags that window back where you can see it.
+
+If you searched for any of these, you are in the right place:
 
 - macOS app is open but no window shows
 - app is running but not visible on Mac
-- Show All Windows can see the app but clicking it does nothing
-- Mission Control shows the window thumbnail but the app will not open
+- `Show All Windows` sees the app but clicking it does nothing
+- Mission Control shows the thumbnail but the app will not open
 - app window is off-screen on macOS
 - app disappeared from the desktop but is still running
 
-macOS occasionally pulls this stupid trick where the app is clearly running, Mission Control or `Show All Windows` can still see the window thumbnail, and clicking the app does absolutely nothing useful because the real window is stranded off-screen or stuck in some weird window-state limbo.
+## What it actually does
 
-This repo exists because that got old fast.
+No magic, no window-manager voodoo, no "quit and pray." Just a short, deliberate recovery routine over the macOS Accessibility API:
 
-The fix here is intentionally boring:
+1. ask macOS for a regular running app
+2. grab its focused (or main, or first available) window
+3. unminimize it if needed
+4. drop it out of fullscreen if needed
+5. raise it to the front
+6. shove it back to a sane, visible spot near the top-left of your main display — now automatically clearing the menu bar so the title bar stays clickable
 
-- ask macOS for a regular running app
-- grab its focused or main window through the accessibility API
-- unminimize it if needed
-- drop fullscreen if needed
-- raise it
-- shove it back to a sane visible position
+If an app genuinely has no recoverable standard window, Lost Window fails loudly instead of pretending it worked. Honesty over guessing.
 
-That is it. No pretending the window manager is behaving. No restarting random apps until the problem disappears.
+## What you get
 
-Built because I kept losing app windows and got tired of the whole "the app is open, technically" routine.
+| Command | What it does |
+| --- | --- |
+| `./bin/lost-window choose` | Pick a running app from a list, then yank its window back onscreen |
+| `./bin/lost-window frontmost` | Fix the current frontmost app, no questions asked |
+| `./bin/lost-window fix "SimpMusic"` | Target one app directly by name |
+| `./bin/lost-window list` | Print every regular running app |
+| `./bin/lost-window install-apps` | Build native launcher apps for the Dock / Shortcuts |
+| `./bin/lost-window version` | Print the version |
+| `./bin/lost-window help` | Show usage |
 
-## Common Symptoms
+Plus a few extras in the box:
 
-This tool is specifically for cases like:
+- `raycast/` — Raycast Script Command wrappers
+- `shortcuts/` — thin shell entrypoints for the macOS Shortcuts app
+- `install.sh` — a curl-friendly one-liner installer
+- `Formula/lost-window.rb` — a Homebrew formula
 
-- the app icon shows as open in the Dock, but no usable window appears
-- `Show All Windows` can see the window, but selecting it does not bring it back
-- Mission Control shows the window preview, but the app still feels lost
-- the app window got moved to a bad off-screen position
-- switching back to the app does nothing even though the process is alive
+## Live demo
 
-## What You Get
-
-- `./bin/lost-window choose`
-  Opens a picker for regular running apps, then forces the selected app's window back onscreen.
-- `./bin/lost-window frontmost`
-  Fixes the current frontmost app without asking questions.
-- `./bin/lost-window fix "SimpMusic"`
-  Targets one app directly by name.
-- `./bin/lost-window install-apps`
-  Builds native launcher apps you can pin to the Dock or trigger from the Shortcuts app.
-- `raycast/`
-  Raycast Script Command wrappers.
-- `shortcuts/`
-  Thin shell entrypoints you can call from the macOS Shortcuts app.
-- `install.sh`
-  Curl-friendly installer for a fast local setup.
-- `Formula/lost-window.rb`
-  Homebrew formula for installing the CLI from this repo.
+Live demo — deploying soon. (Realistically, the "demo" is you running one command on your own Mac the next time a window vanishes.)
 
 ## Requirements
 
-- macOS
-- Xcode Command Line Tools or Xcode, because the core command runs through `swift`
-- Accessibility permission for whichever app launches the command:
-  - Terminal
-  - Raycast
-  - Shortcuts
+You will need, at minimum:
 
-If you skip Accessibility permission, the script will fail loudly instead of pretending it worked.
+- **macOS** (this is macOS-only, top to bottom)
+- **Xcode Command Line Tools** — the core recovery logic runs through `swift`. If you have never installed them:
+  ```bash
+  xcode-select --install
+  ```
+- **Accessibility permission** for whichever app launches the command (Terminal, Raycast, or Shortcuts). Grant it in:
+  `System Settings → Privacy & Security → Accessibility`
 
-## CLI Usage
+Skip the Accessibility grant and the tool tells you exactly why it stopped, instead of failing silently.
 
-Run it directly from the repo:
+## Quick start (from the repo)
+
+Clone it and run it in place — no build step, it is a Swift script:
 
 ```bash
+git clone https://github.com/waleedsworld/lost-window.git
+cd lost-window
 ./bin/lost-window choose
-./bin/lost-window frontmost
-./bin/lost-window fix "SimpMusic"
-./bin/lost-window install-apps
 ```
 
-The command is a thin shell wrapper around [`bin/lost-window.swift`](bin/lost-window.swift), which does the actual macOS window recovery work.
+Lost a specific app? Skip the picker:
 
-## Install Options
+```bash
+./bin/lost-window fix "SimpMusic"
+```
 
-### Curl Installer
+Just lost focus on whatever was frontmost?
 
-Fastest path:
+```bash
+./bin/lost-window frontmost
+```
+
+The wrapper at [`bin/lost-window`](bin/lost-window) is a thin zsh shell around [`bin/lost-window.swift`](bin/lost-window.swift), which does the real Accessibility work.
+
+## Install options
+
+### Curl installer (fastest)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/waleedsworld/lost-window/main/install.sh | zsh
 ```
 
-If you also want native launcher apps for the Dock and Shortcuts:
+Want the native Dock/Shortcuts launcher apps too?
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/waleedsworld/lost-window/main/install.sh | zsh -s -- --with-apps
 ```
 
-That installs the repo into `~/.local/share/lost-window` and symlinks `lost-window` into `~/.local/bin`.
+That installs into `~/.local/share/lost-window` and symlinks `lost-window` into `~/.local/bin`. If `~/.local/bin` is not on your `PATH`, the installer tells you the one line to add to `~/.zshrc`.
 
 ### Homebrew
-
-Homebrew wants a real tap, so the install path is:
 
 ```bash
 brew tap waleedsworld/lost-window
 brew install --HEAD waleedsworld/lost-window/lost-window
 ```
 
-After install, the same CLI is available:
+After install, the CLI is available anywhere:
 
 ```bash
 lost-window choose
@@ -114,35 +118,28 @@ lost-window frontmost
 lost-window install-apps
 ```
 
-## Raycast Setup
+## Raycast setup
 
-This repo uses Raycast Script Commands, not a custom extension. That keeps setup dead simple and is enough for this job.
+This uses Raycast **Script Commands**, not a custom extension — dead-simple setup, and plenty for the job.
 
-Setup:
+1. Open Raycast Preferences → `Extensions`.
+2. Hit `+` → `Add Script Directory`.
+3. Point it at this repo's [`raycast`](raycast) directory.
+4. Run either **Force Show Lost Window** or **Force Show Frontmost Window**.
 
-1. Open Raycast Preferences.
-2. Go to `Extensions`.
-3. Hit the `+` button.
-4. Choose `Add Script Directory`.
-5. Point it at this repo's [`raycast`](raycast) directory.
-6. Run either:
-   - `Force Show Lost Window`
-   - `Force Show Frontmost Window`
+The picker (`Force Show Lost Window`) is the one you will reach for daily.
 
-The picker command is the one you probably want day to day.
+Docs, if you want them:
+- Raycast Script Commands: https://github.com/raycast/script-commands
+- Raycast FAQ (script commands vs extensions): https://developers.raycast.com/misc/faq
 
-Relevant docs:
+## Shortcuts setup
 
-- Raycast Script Commands repo: https://github.com/raycast/script-commands
-- Raycast FAQ on script commands vs extensions: https://developers.raycast.com/misc/faq
+Two decent paths to a native keyboard shortcut.
 
-## Shortcuts Setup
+### Easy native path
 
-If you want the same thing behind a native macOS keyboard shortcut, you now have two decent paths.
-
-### Easy Native Path
-
-Install the launcher apps:
+Build the launcher apps:
 
 ```bash
 lost-window install-apps
@@ -153,72 +150,59 @@ That creates:
 - `~/Applications/Lost Window/Force Show Lost Window.app`
 - `~/Applications/Lost Window/Force Show Frontmost Window.app`
 
-From there:
+Then:
 
-1. Open the `Shortcuts` app.
-2. Create a new shortcut.
-3. Add `Open App`.
-4. Pick one of the generated Lost Window apps.
-5. Assign a keyboard shortcut.
+1. Open **Shortcuts** → new shortcut.
+2. Add **Open App** → pick one of the generated Lost Window apps.
+3. Assign a keyboard shortcut.
 
-That is the cleanest Shortcuts flow, and it also gives you something you can pin to the Dock.
+Cleanest flow, and you get something you can pin to the Dock too.
 
-### Shell Script Path
+### Shell-script path
 
-If you prefer to keep it script-driven:
+Prefer to keep it script-driven?
 
-1. Open the `Shortcuts` app.
-2. Create a new shortcut.
-3. Add `Run Shell Script`.
-4. Use `/bin/zsh` as the shell.
-5. Call one of these repo scripts:
+1. Open **Shortcuts** → new shortcut.
+2. Add **Run Shell Script**, shell `/bin/zsh`.
+3. Call one of:
+   ```bash
+   /absolute/path/to/repo/shortcuts/force-show-lost-window.sh
+   /absolute/path/to/repo/shortcuts/force-show-frontmost-window.sh
+   ```
+4. Assign a keyboard shortcut in the shortcut details.
 
-```bash
-/absolute/path/to/repo/shortcuts/force-show-lost-window.sh
-/absolute/path/to/repo/shortcuts/force-show-frontmost-window.sh
-```
+Accessibility note:
+- If you trigger the generated launcher apps directly, add **those apps** to Accessibility.
+- If you use **Run Shell Script** from Shortcuts, add **Shortcuts** itself to Accessibility.
 
-6. Open the shortcut details and assign a keyboard shortcut.
+## Dock usage
 
-That gives you a clean native macOS shortcut without copying logic into Shortcuts itself.
-
-Note:
-
-- If you trigger the generated launcher apps directly, add those apps to Accessibility.
-- If you use `Run Shell Script` from Shortcuts, add Shortcuts itself to Accessibility.
-
-## Dock Usage
-
-You still cannot inject a custom item into another app's Dock menu in a sane supported way, so there is still no native `Force Window to Show` item beside `Show All Windows`.
-
-What you can do now:
+You still cannot inject a custom item into another app's Dock menu in any sane, supported way, so there is no native "Force Window to Show" beside "Show All Windows". What you *can* do:
 
 1. Run `lost-window install-apps`
 2. Pin `Force Show Lost Window.app` to the Dock
 
-That gets you one-click Dock access without messing with unsupported Dock hacks.
+One-click Dock access, zero unsupported Dock hacks.
 
-## Why There Is No Dock Menu Hack
+## Why there is no Dock menu hack
 
-The obvious dream feature is this:
+The dream feature is obvious: right-click an app in the Dock, see `Force Window to Show` next to `Show All Windows`, click, move on. That is simply not a sane, supported extension point on macOS. You *can* go down the hack route — it is brittle, invasive, and not something worth telling another developer to trust.
 
-- right-click the app in the Dock
-- next to `Show All Windows`, see `Force Window to Show`
-- click it and move on with your life
-
-That is not a sane supported extension point on macOS. You can absolutely go down the hack route, but it is brittle, invasive, and not something I’d put in a repo and tell another developer to trust.
-
-So this repo ships the maintainable version:
+So this ships the maintainable version:
 
 - one real recovery command
 - one Raycast flow
 - one Shortcuts flow
 - one installable Dock launcher path
-- one brew install path
+- one Homebrew path
 - one curl quick-install path
 
 ## Notes
 
-- Some apps expose weird or non-standard windows. When that happens, the script tries the focused window first, then the main window, then the first accessibility window it can find.
+- Some apps expose weird or non-standard windows. Lost Window tries the focused window first, then the main window, then the first Accessibility window it can find.
 - If an app truly has no recoverable standard window open, the command fails instead of guessing.
-- The default recovery position is near the top-left of the current main screen. The goal is reliability, not fancy placement heuristics.
+- Default recovery position is near the top-left of your main screen, tucked just below the menu bar. The goal is reliability, not fancy placement heuristics.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Do what you like; keep the notice.
