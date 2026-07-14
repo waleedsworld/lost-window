@@ -2,6 +2,8 @@ import AppKit
 import ApplicationServices
 import Foundation
 
+let lostWindowVersion = "1.1.0"
+
 enum LostWindowError: LocalizedError {
   case accessibilityPermissionMissing
   case missingCommand
@@ -140,9 +142,12 @@ func targetWindow(for appElement: AXUIElement) -> AXUIElement? {
 }
 
 func safeWindowOrigin() -> CGPoint {
-  let screen = NSScreen.main ?? NSScreen.screens.first
-  let origin = screen?.frame.origin ?? .zero
-  return CGPoint(x: origin.x + 60, y: origin.y + 60)
+  // Anchor near the top-left of the primary display. Accessibility positions
+  // use a top-left origin, so drop the window below the menu bar (and any
+  // notch inset) instead of tucking the title bar under it.
+  let menuBarInset = NSStatusBar.system.thickness
+  let margin: CGFloat = 24
+  return CGPoint(x: margin, y: menuBarInset + margin)
 }
 
 func recoverWindow(for app: NSRunningApplication) -> Bool {
@@ -184,10 +189,13 @@ func recover(app: NSRunningApplication) throws -> String {
 
 func usage() {
   let text = """
+  Lost Window \(lostWindowVersion) — drag stranded macOS windows back onscreen.
+
   Usage:
     swift bin/lost-window.swift list
     swift bin/lost-window.swift frontmost
     swift bin/lost-window.swift fix "App Name"
+    swift bin/lost-window.swift version
   """
 
   print(text)
@@ -201,6 +209,12 @@ guard let command = args.first else {
 
 do {
   switch command {
+  case "version", "--version", "-v":
+    print("lost-window \(lostWindowVersion)")
+
+  case "help", "--help", "-h":
+    usage()
+
   case "list":
     let apps = regularApps()
     guard !apps.isEmpty else { throw LostWindowError.noRegularApps }

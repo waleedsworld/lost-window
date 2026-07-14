@@ -43,6 +43,7 @@ Usage:
   ./bin/lost-window frontmost
   ./bin/lost-window fix "App Name"
   ./bin/lost-window install-apps
+  ./bin/lost-window version
 EOF
 }
 
@@ -52,8 +53,14 @@ case "$command" in
   choose)
     pick_app
     ;;
-  list|frontmost)
+  list|frontmost|version)
     exec swift "$SWIFT_SCRIPT" "$command"
+    ;;
+  -v|--version)
+    exec swift "$SWIFT_SCRIPT" version
+    ;;
+  help|-h|--help)
+    usage
     ;;
   fix)
     shift
